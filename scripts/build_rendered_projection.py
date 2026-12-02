@@ -11,6 +11,7 @@ import yaml
 from schema_contract import choose_enum, ensure_required_fields, validate_instance
 from render_binding import compute_view_hash
 from secure_projection_path import subject_name, write_rendered
+from secure_repo_yaml import read_repo_yaml, replace_repo_yaml
 
 PROFILE_KIND = "PRIME_CANON_RENDER_PROFILE_V1"
 PLAN_KIND = "PRIME_CANON_RENDER_PLAN_V1"
@@ -22,10 +23,10 @@ NODE_KIND = "PRIME_CANON_NODE_V1"
 def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-def load_yaml(path: Path):
+def load_yaml(repo: Path, path: Path):
     if not path.exists():
         raise SystemExit(f"missing yaml: {path}")
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return yaml.safe_load(read_repo_yaml(repo, path))
 
 def main() -> None:
     repo = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(".").resolve()
@@ -51,12 +52,14 @@ def main() -> None:
         raise SystemExit(f"missing receipt dir: {receipt_dir}")
 
 
-    corpus = yaml.safe_load(corpus_index_path.read_text(encoding="utf-8"))
-    view = yaml.safe_load(view_path.read_text(encoding="utf-8"))
-    profile_cfg = load_yaml(profile_cfg_path)
-    order_cfg = load_yaml(order_cfg_path)
-    targets_cfg = load_yaml(targets_cfg_path)
-    redaction_cfg = load_yaml(redaction_cfg_path)
+    corpus_raw = read_repo_yaml(repo, corpus_index_path)
+    view_raw = read_repo_yaml(repo, view_path)
+    corpus = yaml.safe_load(corpus_raw)
+    view = yaml.safe_load(view_raw)
+    profile_cfg = load_yaml(repo, profile_cfg_path)
+    order_cfg = load_yaml(repo, order_cfg_path)
+    targets_cfg = load_yaml(repo, targets_cfg_path)
+    redaction_cfg = load_yaml(repo, redaction_cfg_path)
 
     corpus_id = corpus["spec"]["corpus_id"]
     view_id = view["spec"]["view_id"]
@@ -265,7 +268,8 @@ def main() -> None:
         node_path = node_dir / f"node-{seq}.yaml"
         if not node_path.exists():
             raise SystemExit(f"missing node file for {node_id}: {node_path}")
-        node = yaml.safe_load(node_path.read_text(encoding="utf-8"))
+        node_raw = read_repo_yaml(repo, node_path)
+        node = yaml.safe_load(node_raw)
 
         flags = list(node["spec"].get("active_projection_flags", []))
         for item in default_projection_flags:
@@ -286,7 +290,10 @@ def main() -> None:
 
         ensure_required_fields(repo, NODE_KIND, node["spec"])
         validate_instance(repo, node)
-        node_path.write_text(yaml.safe_dump(node, sort_keys=False), encoding="utf-8")
+        replace_repo_yaml(
+            repo, node_path, yaml.safe_dump(node, sort_keys=False).encode("utf-8"),
+            expected_sha256=hashlib.sha256(node_raw).hexdigest(),
+        )
 
         node_objects.append(node)
         all_source_refs.extend(node["attributes"]["lineage"].get("source_refs", []))
@@ -436,7 +443,10 @@ def main() -> None:
 
     ensure_required_fields(repo, VIEW_KIND, view["spec"])
     validate_instance(repo, view)
-    view_path.write_text(yaml.safe_dump(view, sort_keys=False), encoding="utf-8")
+    replace_repo_yaml(
+        repo, view_path, yaml.safe_dump(view, sort_keys=False).encode("utf-8"),
+        expected_sha256=hashlib.sha256(view_raw).hexdigest(),
+    )
 
     current_view_hash = view["spec"]["view_hash"]
 
@@ -517,14 +527,23 @@ def main() -> None:
     ensure_required_fields(repo, DRIFT_KIND, drift_receipt["spec"])
     validate_instance(repo, drift_receipt)
 
-    (repo / execution_receipt["attributes"]["identity"]["canonical_home"]).write_text(yaml.safe_dump(execution_receipt, sort_keys=False), encoding="utf-8")
-    (repo / drift_receipt["attributes"]["identity"]["canonical_home"]).write_text(yaml.safe_dump(drift_receipt, sort_keys=False), encoding="utf-8")
+    replace_repo_yaml(
+        repo, repo / execution_receipt["attributes"]["identity"]["canonical_home"],
+        yaml.safe_dump(execution_receipt, sort_keys=False).encode("utf-8"),
+    )
+    replace_repo_yaml(
+        repo, repo / drift_receipt["attributes"]["identity"]["canonical_home"],
+        yaml.safe_dump(drift_receipt, sort_keys=False).encode("utf-8"),
+    )
 
     corpus["metadata"]["updated_at"] = now
     corpus["attributes"]["temporal"]["reduced_at"] = now
     corpus["attributes"]["temporal"]["status_since"] = now
     corpus["attributes"]["operational"]["route_destination"] = "export-prep"
-    corpus_index_path.write_text(yaml.safe_dump(corpus, sort_keys=False), encoding="utf-8")
+    replace_repo_yaml(
+        repo, corpus_index_path, yaml.safe_dump(corpus, sort_keys=False).encode("utf-8"),
+        expected_sha256=hashlib.sha256(corpus_raw).hexdigest(),
+    )
 
     print(render_profile["spec"]["profile_id"])
     print(plan_id)
