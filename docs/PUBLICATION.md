@@ -1,7 +1,7 @@
 # Rendered publication
 
 Use `scripts/publish_rendered_subject.sh <subject-slug>` for the configured
-stage destination. The trusted stage root is `/Users/Shared/nuum-work/stage`;
+stage destination. The trusted stage root is `/Users/Shared/prime-canon-stage`;
 the repository configuration may select only that root's subject file. The
 target directory must already exist. The guard accepts
 only this verified publisher or its no-effect dry run.
@@ -21,11 +21,12 @@ authorize later changed bytes.
 
 Before publication, every stage directory component must be owned by root or
 the invoking user and must not be group or world writable. Root-owned sticky
-intermediate directories are allowed; the final stage directory is not. A
-group-writable `/Users/Shared/nuum-work/stage` is rejected. Its owner must
-qualify a protected destination or an
-approved permission change, including the other consumers, before a fresh
-signed render and publication. The publisher does not change that directory.
+intermediate directories are allowed; the final stage directory is not. The selected `/Users/Shared/prime-canon-stage` directory is owned by the
+publishing uid502 account, mode 0750, below root-owned sticky `/Users/Shared`.
+The historical group-writable `/Users/Shared/nuum-work/stage` remains intact
+for rollback and is rejected as a publication root. A source change does not
+select a host publisher; use the reviewed current-generation checkout and
+verify published bytes under the actual operator before claiming delivery.
 
 `scripts/check_render_drift.py` and its shell wrapper are read-only. A failed
 comparison stays failed on every subsequent check. Repair requires a reviewed
